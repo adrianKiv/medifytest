@@ -4,10 +4,33 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class MasterItem extends Model
 {
     use HasFactory;
     use SoftDeletes;
+
+    protected $table = 'master_items';
+
+    protected $fillable = [
+        'kode',
+        'nama',
+        'harga_beli',
+        'laba',
+        'supplier',
+        'jenis',
+        'foto',
+    ];
+
+    public function kategoriItems(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            KategoriItem::class,
+            'kategori_item_master_item',
+            'master_item_id',
+            'kategori_item_id'
+        );
+    }
 }

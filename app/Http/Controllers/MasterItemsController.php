@@ -3,7 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\MasterItem;
+use App\Models\KategoriItem;
+use App\Exports\MasterItemsExport;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Maatwebsite\Excel\Facades\Excel;
 
 class MasterItemsController extends Controller
 {
@@ -12,74 +16,139 @@ class MasterItemsController extends Controller
         return view('master_items.index.index');
     }
 
+    public function exportExcel()
+    {
+        return Excel::download(new MasterItemsExport, 'master-items.xlsx');
+    }
+
+
     public function search(Request $request)
     {
-        $kode = $request->kode;
-        $nama = $request->nama;
-        $hargamin = $request->hargamin;
-        $hargamax = $request->hargamax;
+        $validated = $request->validate([
+            'kode' => ['nullable', 'string'],
+            'nama' => ['nullable', 'string'],
+            'hargamin' => ['nullable', 'numeric', 'min:0'],
+            'hargamax' => ['nullable', 'numeric', 'min:0'],
+        ]);
 
-        $data_search = MasterItem::query();
+        $data = MasterItem::query()
+            ->with('kategoriItems')
+            ->when($request->filled('kode'), fn ($query) => $query->where('kode', $validated['kode']))
+            ->when($request->filled('nama'), fn ($query) => $query->where('nama', 'LIKE', '%' . $validated['nama'] . '%'))
+            ->when($request->filled('hargamin'), fn ($query) => $query->where('harga_beli', '>=', $validated['hargamin']))
+            ->when($request->filled('hargamax'), fn ($query) => $query->where('harga_beli', '<=', $validated['hargamax']))
+            ->select('id', 'kode', 'nama', 'jenis', 'harga_beli', 'laba', 'supplier')
+            ->orderBy('id')
+            ->get();
 
-        if (!empty($kode)) $data_search = $data_search->where('kode', $kode);
-        if (!empty($nama)) $data_search = $data_search->where('nama', 'LIKE', '%' . $nama . '%');
-        if (!empty($hargamin)) $data_search = $data_search->where('harga_beli', '>=', $hargamin)->where('harga_beli', '<=', $hargamax);
+        $data->transform(function ($item) {
+            $item->kategori = $item->kategoriItems
+                ->pluck('nama')
+                ->implode(', ');
 
-        $data_search = $data_search->select('kode', 'nama', 'jenis', 'harga_beli', 'laba', 'supplier')->orderBy('id')->get();
+            return $item;
+        });
 
-
-        return json_encode([
+        return response()->json([
             'status' => 200,
-            'data' => $data_search
+            'data' => $data,
         ]);
     }
 
-    public function formView($method, $id = 0)
+    public function create()
     {
-        if ($method == 'new') {
-            $item = [];
-        } else {
-            $item = MasterItem::find($id);
+        return view('master_items.form.index', [
+            'item' => new MasterItem,
+            'categories' => KategoriItem::orderBy('nama')->get(),
+            'method' => 'new',
+        ]);
+    }
+
+    public function edit($id)
+    {
+        return view('master_items.form.index', [
+            'item' => MasterItem::findOrFail($id),
+            'categories' => KategoriItem::orderBy('nama')->get(),
+            'method' => 'edit',
+        ]);
+    }
+
+    public function show($kode)
+    {
+        return view('master_items.single.index', [
+            'data' => MasterItem::with('kategoriItems')->where('kode', $kode)->firstOrFail(),
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $this->validateItem($request, true);
+        $item = new MasterItem;
+        $item->kode = str_pad((string) (MasterItem::max('id') + 1), 5, '0', STR_PAD_LEFT);
+
+        return $this->saveItem($request, $item, $validated);
+    }
+
+    public function update(Request $request, $id)
+    {
+        $validated = $this->validateItem($request, false);
+
+        $item = MasterItem::findOrFail($id);
+
+        return $this->saveItem($request, $item, $validated);
+    }
+
+    private function validateItem(Request $request, bool $isNew): array
+    {
+        return $request->validate([
+            'nama' => ['required', 'string', 'max:255'],
+            'harga_beli' => ['required', 'integer', 'min:0'],
+            'laba' => ['required', 'integer', 'min:0'],
+            'supplier' => ['required', 'string', 'max:255'],
+            'jenis' => ['required', 'string', 'max:255'],
+            'foto' => [$isNew ? 'required' : 'nullable', 'image', 'max:5120'],
+            'kategori_ids' => ['nullable', 'array'],
+            'kategori_ids.*' => ['integer', 'distinct', 'exists:kategori_items,id'],
+        ]);
+    }
+
+
+    private function saveItem(Request $request, MasterItem $item, array $validated)
+    {
+        $item->fill(collect($validated)->except(['foto', 'kategori_ids'])->all());
+        $previousPhoto = $item->foto;
+
+        if ($request->hasFile('foto')) {
+            $file = $request->file('foto');
+            $fileName = time() . '_' . $file->getClientOriginalName();
+
+            // Simpan gambar ke public/image
+            $file->move(public_path('image'), $fileName);
+
+            // Simpan nama file ke database
+            $item->foto = $fileName;
         }
-        $data['item'] = $item;
-        $data['method'] = $method;
-        return view('master_items.form.index', $data);
-    }
 
-    public function singleView($kode)
-    {
-        $data['data'] = MasterItem::where('kode', $kode)->first();
-        return view('master_items.single.index', $data);
-    }
+        $item->save();
+        $item->kategoriItems()->sync($validated['kategori_ids'] ?? []);
 
-    public function formSubmit(Request $request, $method, $id = 0)
-    {
-        if ($method == 'new') {
-            $data_item = new MasterItem;
-            $kode = MasterItem::count('id');
-            $kode = $kode + 1;
-            $kode = str_pad($kode, 5, '0', STR_PAD_LEFT);
-            sleep(3);
-        } else {
-            $data_item = MasterItem::find($id);
-            $kode = $data_item->kode;
+        // Hapus foto lama jika ada foto baru
+        if ($previousPhoto && $previousPhoto !== $item->foto) {
+            $oldPath = public_path('image/' . $previousPhoto);
+
+            if (file_exists($oldPath)) {
+                unlink($oldPath);
+            }
         }
 
-        $data_item->nama = $request->nama;
-        $data_item->harga_beli = $request->harga_beli;
-        $data_item->laba = $request->laba;
-        $data_item->kode = $kode;
-        $data_item->supplier = $request->supplier;
-        $data_item->jenis = $request->jenis;
-        $data_item->save();
-
-        return redirect('master-items');
+        return redirect()->route('master-items.index');
     }
 
-    public function delete($id)
+
+    public function destroy($id)
     {
-        MasterItem::find($id)->delete();
-        return redirect('master-items');
+        MasterItem::findOrFail($id)->delete();
+        return redirect()->route('master-items.index');
     }
 
     public function updateRandomData()

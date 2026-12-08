@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\MasterItemsController;
+use App\Http\Controllers\KategoriItemsController;
 
 /*
 |--------------------------------------------------------------------------
@@ -21,13 +23,27 @@ Auth::routes();
 
 Route::get('/home', [App\Http\Controllers\HomeController::class, 'index'])->name('home');
 Route::get('/', [App\Http\Controllers\HomeController::class, 'index'])->name('home');
-Route::get('/master-items', [App\Http\Controllers\MasterItemsController::class, 'index']);
-Route::get('/master-items/search', [App\Http\Controllers\MasterItemsController::class, 'search']);
-Route::get('/master-items/form/{method}/{id?}', [App\Http\Controllers\MasterItemsController::class, 'formView']);
-Route::post('/master-items/form/{method}/{id?}', [App\Http\Controllers\MasterItemsController::class, 'formSubmit']);
 
-Route::get('/master-items/view/{kode}', [App\Http\Controllers\MasterItemsController::class, 'singleView']);
-Route::get('/master-items/delete/{id}', [App\Http\Controllers\MasterItemsController::class, 'delete']);
+Route::prefix('master-items')->name('master-items.')->controller(MasterItemsController::class)->group(function () {
+    Route::get('/', 'index')->name('index');
+    Route::get('/export', 'exportExcel')->name('export');
+    Route::get('/search', 'search')->name('search');
+    Route::get('/create', 'create')->name('create');
+    Route::post('/', 'store')->name('store');
+    Route::get('/view/{kode}', 'show')->name('show');
+    Route::get('/{id}/edit', 'edit')->name('edit');
+    Route::put('/{id}', 'update')->name('update');
+    Route::delete('/{id}', 'destroy')->name('destroy');
+    Route::get('/update-random-data', 'updateRandomData')->name('update-random-data');
+});
 
-
-Route::get('/master-items/update-random-data', [App\Http\Controllers\MasterItemsController::class, 'updateRandomData']);
+Route::prefix('kategori-items')->name('kategori-items.')->controller(KategoriItemsController::class)->group(function () {
+    Route::get('/', 'index')->name('index');
+    Route::get('/create', 'create')->name('create');
+    Route::post('/', 'store')->name('store');
+    Route::get('/{kategoriItem}/pdf', 'downloadPdf')->name('pdf');
+    Route::get('/{kategoriItem}', 'show')->name('show');
+    Route::get('/{kategoriItem}/edit', 'edit')->name('edit');
+    Route::put('/{kategoriItem}', 'update')->name('update');
+    Route::delete('/{kategoriItem}', 'destroy')->name('destroy');
+});

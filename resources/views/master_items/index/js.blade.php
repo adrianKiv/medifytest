@@ -31,7 +31,7 @@
         dataTableObj.clear().draw();
 
         $.ajax({
-            url: '{{url("master-items/search")}}',
+            url: '{{ route("master-items.search") }}',
             dataType: 'json',
             tryCount: 0,
             retryLimit: 3,
@@ -45,7 +45,7 @@
                     harga_jual = Math.round(harga_jual)
                     var kode = item.kode;
 
-                    var html = `<a href="{{url('master-items/view/')}}/` + kode + `" class="btn btn-primary">View</a>`
+                    var html = `<a href="{{ route('master-items.show', ['kode' => '__KODE__']) }}`.replace('__KODE__', encodeURIComponent(kode)) + `" class="btn btn-primary">View</a>`
 
                     $.each(item, function(obj_name, obj_value) {
                         if (obj_name == 'laba') return false;
